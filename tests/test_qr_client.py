@@ -1,7 +1,9 @@
 import importlib.util
+import aiohttp
 from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock
+from yarl import URL
 
 path = Path(__file__).resolve().parents[1] / "custom_components/nordnet/qr_client.py"
 spec = importlib.util.spec_from_file_location("nordnet_qr", path)
@@ -101,6 +103,45 @@ class QRTests(unittest.IsolatedAsyncioTestCase):
         client._token = "active"
         client._request.return_value = (None, {})
         self.assertEqual(await client.transactions_today(1), [])
+
+    async def test_clear_removes_session_cookies_and_pending_order(self):
+        async with aiohttp.ClientSession() as http:
+            client = qr.QRClient(http)
+            http.cookie_jar.update_cookies({'NNX_SESSION_ID': 'test-only'}, URL('https://www.nordnet.dk/'))
+            client._token = 'test-only'
+            client._order = {'signing': 'example', 'login': 'example'}
+            client.clear()
+            self.assertEqual(len(http.cookie_jar), 0)
+            self.assertIsNone(client._token)
+            self.assertIsNone(client.qr_url)
+
+    async def test_start_does_not_reuse_previous_session_cookies(self):
+        async with aiohttp.ClientSession() as http:
+            client = qr.QRClient(http)
+            http.cookie_jar.update_cookies({'NNX_SESSION_ID': 'test-only'}, URL('https://www.nordnet.dk/'))
+            client._request = AsyncMock(return_value=({'signingNonce': 'example-s', 'loginNonce': 'example-l'}, {}))
+            await client.start()
+            self.assertEqual(len(http.cookie_jar), 0)
+
+    async def test_requests_disable_redirects_and_do_not_disclose_error_body(self):
+        class FakeResponse:
+            status = 401
+            cookies = {}
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+        from unittest.mock import Mock
+        http = Mock()
+        http.request.return_value = FakeResponse()
+        client = qr.QRClient(http)
+        client._token = 'test-only'
+        with self.assertRaises(qr.LoginExpired) as caught:
+            await client._request('GET', 'https://public.nordnet.dk/api/2/accounts')
+        self.assertNotIn('test-only', str(caught.exception))
+        self.assertFalse(http.request.call_args.kwargs['allow_redirects'])
+        http.cookie_jar.clear.assert_called_once()
+        self.assertIsNone(client._token)
 
     def test_only_supported_markets(self):
         with self.assertRaises(ValueError):

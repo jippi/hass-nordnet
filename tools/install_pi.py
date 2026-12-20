@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import uuid
 
+DOCKER = "/usr/bin/docker"
+
 
 def place_card(storage):
     matches = []
@@ -66,7 +68,7 @@ def main():
     resources = root / ".storage/lovelace_resources"
     preview = json.loads(dashboard.read_text())
     place_card(preview)
-    running = subprocess.check_output(["docker", "inspect", "--format", "{{.State.Running}}", "homeassistant"], text=True).strip()
+    running = subprocess.check_output([DOCKER, "inspect", "--format", "{{.State.Running}}", "homeassistant"], text=True).strip()
     if running != "true":
         raise SystemExit("Start Home Assistant before running this installer.")
     backup = root / ("backup-before-nordnet-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -88,12 +90,12 @@ def main():
         for path in [component, *component.rglob("*")]:
             path.chmod(0o755 if path.is_dir() else 0o644)
             os.chown(path, 0, 0)
-        subprocess.run(["docker", "exec", "-i", "homeassistant", "python", "-"],
+        subprocess.run([DOCKER, "exec", "-i", "homeassistant", "python", "-"],
                        input=(source / "tools/smoke_ha.py").read_text(), text=True, check=True, timeout=60)
-        subprocess.run(["docker", "exec", "homeassistant", "python", "-m", "homeassistant",
+        subprocess.run([DOCKER, "exec", "homeassistant", "python", "-m", "homeassistant",
                         "--script", "check_config", "--config", "/config"], check=True, timeout=180)
         stopped = True
-        subprocess.run(["docker", "stop", "homeassistant"], check=True, timeout=120)
+        subprocess.run([DOCKER, "stop", "homeassistant"], check=True, timeout=120)
         for path in (dashboard, resources):
             shutil.copy2(path, backup / path.name)
         current = json.loads(dashboard.read_text())
@@ -106,7 +108,7 @@ def main():
         os.chown(asset, 0, 0)
         atomic_json(dashboard, current)
         atomic_json(resources, registry)
-        subprocess.run(["docker", "start", "homeassistant"], check=True, timeout=120)
+        subprocess.run([DOCKER, "start", "homeassistant"], check=True, timeout=120)
         stopped = False
     except BaseException:
         if code_changed:
@@ -125,7 +127,7 @@ def main():
         raise
     finally:
         if stopped:
-            subprocess.run(["docker", "start", "homeassistant"], check=True, timeout=120)
+            subprocess.run([DOCKER, "start", "homeassistant"], check=True, timeout=120)
     print("Nordnet integration and card installed. Reload the iPad dashboard and tap Forbind.")
 
 

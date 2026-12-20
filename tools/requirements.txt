@@ -1,2 +1,2 @@
-aiohttp>=3.11,<4
+aiohttp>=3.14.5,<4
 qrcode==8.2

@@ -13,9 +13,11 @@ async def main():
     from homeassistant.helpers.selector import QrCodeSelector
     flow = NordnetConfigFlow()
     result = await flow.async_step_user()
-    assert result['data_schema']({'market': 'dk'})['market'] == 'dk'
+    if result['data_schema']({'market': 'dk'})['market'] != 'dk':
+        raise RuntimeError('Country selector validation failed')
     selector = QrCodeSelector({'data': 'https://www.nordnet.dk/', 'scale': 5})
-    assert selector(None) == 'https://www.nordnet.dk/'
+    if selector(None) != 'https://www.nordnet.dk/':
+        raise RuntimeError('QR selector validation failed')
     print('Home Assistant imports and pairing selectors: OK')
 
 

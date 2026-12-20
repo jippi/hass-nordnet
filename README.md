@@ -22,6 +22,9 @@ are stored privately in Home Assistant configuration. Restarting Home Assistant
 requires a new QR approval. There is no dependency on Nordnet's official MCP beta.
 Website endpoints are unofficial and may change.
 
+See [SECURITY.md](SECURITY.md) for the publication review, privacy boundaries,
+and the limits of the integration's read-only behavior.
+
 ## Install manually
 
 1. Copy `custom_components/nordnet` to `/config/custom_components/nordnet`.

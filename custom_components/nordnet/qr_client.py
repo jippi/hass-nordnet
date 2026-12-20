@@ -50,6 +50,7 @@ class QRClient:
                 timeout=aiohttp.ClientTimeout(total=20), **kwargs
             ) as response:
                 if response.status == 401:
+                    self.clear()
                     raise LoginExpired("Nordnet requires a new login")
                 if not 200 <= response.status < 300:
                     raise NordnetError(f"Nordnet returned HTTP {response.status}")
@@ -62,8 +63,7 @@ class QRClient:
 
     async def start(self):
         async with self._lock:
-            self._order = None
-            self._token = None
+            self.clear()
             data, _ = await self._request("GET", AUTH + "/start")
             self._order = {
                 "signing": data["signingNonce"], "login": data["loginNonce"],
@@ -146,7 +146,7 @@ class QRClient:
             data, _ = await self._request("GET", self.api + path, headers=headers)
             return data
         except LoginExpired:
-            self._token = None
+            self.clear()
             raise
 
     async def accounts(self):
@@ -165,9 +165,11 @@ class QRClient:
     async def verify(self):
         data, _ = await self._request("GET", self.web + "/nnxapi/authentication/v2/sessions/verify", headers=self._headers())
         if data.get("hasOnpremSession") is not True:
-            self._token = None
+            self.clear()
             raise LoginExpired("Nordnet requires a new login")
 
     def clear(self):
         self._order = self._token = None
         self._ntag = SENTINEL
+        if self.http is not None:
+            self.http.cookie_jar.clear()
