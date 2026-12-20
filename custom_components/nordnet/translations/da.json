@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nordnet",
+        "description": "Vælg landet i din Nordnet-app. Godkend med QR-kode; du skal ikke indtaste en adgangskode.",
+        "data": {
+          "market": "Land"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Godkend Nordnet-login",
+        "description": "Godkend et nyt login i Nordnet-appen. En genstart af Home Assistant eller en udløbet session kræver ny godkendelse."
+      },
+      "qr": {
+        "title": "Scan med Nordnet-appen",
+        "description": "Scan koden og godkend på telefonen. Tryk derefter Send. Koden udløber efter 100 sekunder. Din adgangskode og session gemmes ikke.",
+        "data": {
+          "qr_code": "Nordnet-login"
+        }
+      },
+      "accounts": {
+        "title": "Vælg konti",
+        "description": "De valgte konti indgår i kortet. Forskellige valutaer vises hver for sig.",
+        "data": {
+          "accounts": "Konti"
+        }
+      },
+      "retry": {
+        "title": "Der skal en ny kode til",
+        "description": "Login blev ikke gennemført. Vælg QR for at prøve igen.",
+        "menu_options": {
+          "qr": "Vis en ny QR-kode"
+        }
+      }
+    },
+    "error": {
+      "not_approved": "Godkendelsen afventes. Godkend på telefonen, vent nogle sekunder og tryk Send igen.",
+      "select_accounts": "Vælg mindst én konto.",
+      "cannot_connect": "Could not contact Nordnet.",
+      "login_expired": "The code expired or login was declined.",
+      "no_accounts": "No supported accounts were returned."
+    },
+    "abort": {
+      "not_approved": "Approval is still pending. Approve on your phone, wait a few seconds, then press Submit again.",
+      "select_accounts": "Select at least one account.",
+      "cannot_connect": "Could not contact Nordnet.",
+      "login_expired": "The code expired or login was declined.",
+      "no_accounts": "No supported accounts were returned.",
+      "already_configured": "This Nordnet country is already configured."
+    }
+  }
+}

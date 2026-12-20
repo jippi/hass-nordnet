@@ -88,6 +88,20 @@ class QRTests(unittest.IsolatedAsyncioTestCase):
             await client.accounts()
         self.assertIsNone(client._token)
 
+    async def test_verification_false_discards_session(self):
+        client = self.make_client()
+        client._token = "expired"
+        client._request.return_value = ({"hasOnpremSession": False}, {})
+        with self.assertRaises(qr.LoginExpired):
+            await client.verify()
+        self.assertIsNone(client._token)
+
+    async def test_http_204_transactions_means_no_cash_flow(self):
+        client = self.make_client()
+        client._token = "active"
+        client._request.return_value = (None, {})
+        self.assertEqual(await client.transactions_today(1), [])
+
     def test_only_supported_markets(self):
         with self.assertRaises(ValueError):
             qr.QRClient(None, "evil.example")

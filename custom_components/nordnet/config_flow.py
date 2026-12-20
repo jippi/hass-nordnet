@@ -1,121 +1,166 @@
+"""Local QR pairing; never ask for or persist a Nordnet password/token."""
 from __future__ import annotations
 
-import copy
-import json
-import logging
+import asyncio
+from collections.abc import Mapping
 from typing import Any
 
-import aiohttp
-import voluptuous as vol
-from homeassistant.config_entries import (CONN_CLASS_CLOUD_POLL, ConfigEntry,
-                                          ConfigFlow, OptionsFlow)
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers import selector
+import probatio as vol
+from homeassistant.config_entries import ConfigFlow
+from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.selector import QrCodeSelector, SelectSelector
 
-from .const import (DEFAULT_ACCOUNT_ID,
-                    DEFAULT_TRADING_START_TIME, DEFAULT_TRADING_STOP_TIME,
-                    DEFAULT_UPDATE_INTERVAL, DOMAIN, PLATFORM)
-from .coordinator import Coordinator
-
-_LOGGER = logging.getLogger(__name__)
-
-# See https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/selector.py
-DATA_SCHEMA = vol.Schema(
-    {
-        vol.Required("username"): selector.TextSelector(),
-        vol.Required("password"): selector.TextSelector({'type': 'password'}),
-        vol.Required("account_id", default=DEFAULT_ACCOUNT_ID): selector.NumberSelector({'mode': 'box', 'step': 1}),
-        vol.Required("trading_start_time", default=DEFAULT_TRADING_START_TIME): selector.TimeSelector(),
-        vol.Required("trading_stop_time", default=DEFAULT_TRADING_STOP_TIME): selector.TimeSelector(),
-        vol.Required("update_interval", default=DEFAULT_UPDATE_INTERVAL): selector.DurationSelector(),
-    }
-)
-
-
-async def get_account_details(hass: HomeAssistant, user_input: dict) -> tuple[dict, dict]:
-    """
-    Validate connection and credentials to Nordnet API when creating or
-    updating a configuration entry
-    """
-    try:
-        c = Coordinator(hass, Coordinator.map_config(user_input))
-        return await c.get_account_details(), None
-
-    except aiohttp.ClientConnectionError as ex:
-        _LOGGER.error(f'ClientConnectorError: {str(ex)}')
-        return None, {'username': 'connection_error'}
-
-    except aiohttp.ClientResponseError as ex:
-        _LOGGER.error(f'HTTPError: {str(ex)}')
-        if ex.status > 400 and ex.status < 500:
-            return None, {'username': 'auth_error'}
-
-        return None, {'username': 'http_error'}
-
-    except Exception as ex:
-        _LOGGER.error(f'Generic Exception: {str(ex)}')
-        return None, {'username': 'unknown'}
-
-
-def enrich_schema(user_input: dict) -> vol.Schema:
-    if user_input is None:
-        return DATA_SCHEMA
-
-    """
-    Set 'suggested_value' based on existing option values in the config entry
-    so the options form has currently configured values
-    """
-    schema = {}
-    for key, val in DATA_SCHEMA.schema.items():
-        new_key = key
-
-        if key in user_input and isinstance(key, vol.Marker):
-            # Copy the marker to not modify the flow schema
-            new_key = copy.copy(key)
-            new_key.description = {"suggested_value": user_input[key]}
-
-        schema[new_key] = val
-
-    return vol.Schema(schema)
+from .const import DOMAIN
+from .qr_client import LoginExpired, NordnetError, QRClient
 
 
 class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 4
+    VERSION = 5
 
-    CONNECTION_CLASS = CONN_CLASS_CLOUD_POLL
+    def __init__(self):
+        self._market = "dk"
+        self._client = None
+        self._task = None
+        self._accounts = []
+        self._error = None
+        self._handed_off = False
+        self._cancel_cleanup = None
+        self._qr_url = None
 
-    @staticmethod
+    async def async_step_user(self, user_input=None):
+        if user_input is not None:
+            self._market = user_input["market"]
+            await self.async_set_unique_id("nordnet_" + self._market)
+            self._abort_if_unique_id_configured()
+            return await self.async_step_qr()
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({
+            vol.Required("market", default="dk"): SelectSelector({"options": [
+                {"value": "dk", "label": "Danmark"}, {"value": "se", "label": "Sverige"},
+                {"value": "no", "label": "Norge"}, {"value": "fi", "label": "Finland"},
+            ]}),
+        }))
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+        self._market = entry_data.get("market", "dk")
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        if user_input is not None:
+            return await self.async_step_qr()
+        return self.async_show_form(step_id="reauth_confirm")
+
+    async def async_step_reconfigure(self, user_input=None):
+        self._market = self._get_reconfigure_entry().data["market"]
+        return await self.async_step_reauth_confirm(user_input)
+
+    async def _poll_login(self):
+        try:
+            async with asyncio.timeout(205):
+                while True:
+                    await asyncio.sleep(2)
+                    if await self._client.poll() == "signed":
+                        records = await self._client.accounts()
+                        self._accounts = [record for record in records if record.get("accno", record.get("account_number")) is not None]
+                        if not self._accounts:
+                            self._error = "no_accounts"
+                        return
+        except (LoginExpired, TimeoutError):
+            self._error = "login_expired"
+        except (NordnetError, ValueError, KeyError, TypeError):
+            self._error = "cannot_connect"
+
+    async def async_step_qr(self, user_input=None):
+        errors = {}
+        if self._task is not None and self._task.done():
+            if self._error:
+                # Explicit retry starts a new order; never replace one mid-approval.
+                await self._close()
+                return self.async_show_menu(step_id="retry", menu_options=["qr"],
+                                            description_placeholders={"reason": self._error})
+            return await self.async_step_accounts()
+        if self._task is None:
+            self._client = QRClient(async_create_clientsession(self.hass), self._market)
+            try:
+                self._qr_url = await self._client.start()
+            except NordnetError:
+                await self._close()
+                return self.async_abort(reason="cannot_connect")
+            self._error = None
+            self._task = self.hass.async_create_background_task(self._poll_login(), "Nordnet QR pairing")
+            # Abandoned completed flows must not retain an approved session.
+            self._cancel_cleanup = async_call_later(self.hass, 300, self._discard)
+        elif user_input is not None:
+            errors["base"] = "not_approved"
+        return self.async_show_form(step_id="qr", errors=errors, data_schema=vol.Schema({
+            vol.Optional("qr_code"): QrCodeSelector({"data": self._qr_url, "scale": 5}),
+        }))
+
+    async def async_step_retry(self, user_input=None):
+        return await self.async_step_qr()
+
+    async def async_step_accounts(self, user_input=None):
+        options = []
+        for index, record in enumerate(self._accounts, 1):
+            number = str(record.get("accno", record.get("account_number")))
+            label = str(record.get("alias") or record.get("name") or f"Konto {index}")
+            options.append({"value": number, "label": label})
+        allowed = {item["value"] for item in options}
+        errors = {}
+        if user_input is not None:
+            selected = user_input.get("accounts", [])
+            if not selected or not set(selected) <= allowed:
+                errors["base"] = "select_accounts"
+            elif not self._client or not self._client._token:
+                return self.async_abort(reason="login_expired")
+            else:
+                # Only stable account identifiers and market go to config storage.
+                data = {"market": self._market, "accounts": selected}
+                handoffs = self.hass.data.setdefault(DOMAIN, {}).setdefault("handoffs", {})
+                previous = handoffs.pop(self._market, None)
+                if previous is not None:
+                    previous.clear()
+                    await previous.http.close()
+                handoffs[self._market] = self._client
+                self._handed_off = True
+                # If setup never consumes it, expire the in-memory handoff too.
+                client = self._client
+                async def expire_handoff(_now):
+                    if handoffs.get(self._market) is client:
+                        handoffs.pop(self._market)
+                        client.clear()
+                        await client.http.close()
+                async_call_later(self.hass, 120, expire_handoff)
+                if self.source == "reauth":
+                    return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
+                if self.source == "reconfigure":
+                    return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data=data)
+                return self.async_create_entry(title="Nordnet " + self._market.upper(), data=data)
+        return self.async_show_form(step_id="accounts", errors=errors, data_schema=vol.Schema({
+            vol.Required("accounts", default=[item["value"] for item in options]): SelectSelector({"options": options, "multiple": True}),
+        }))
+
+    async def _close(self):
+        if self._cancel_cleanup:
+            self._cancel_cleanup()
+            self._cancel_cleanup = None
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        self._task = None
+        if self._client and not self._handed_off:
+            self._client.clear()
+            await self._client.http.close()
+        self._client = None
+
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry,) -> NordnetOptionsFlowHandler:
-        return NordnetOptionsFlowHandler(config_entry)
+    def _discard(self, _now=None):
+        self.hass.async_create_task(self._close())
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Handle the user step."""
-        errors = {}
-
-        if user_input is not None:
-            account_info, errors = await get_account_details(self.hass, user_input)
-            if not errors:
-                user_input['account_currency'] = account_info['account_currency'].lower()
-                return self.async_create_entry(title=user_input['username'], data={}, options=user_input)
-
-        return self.async_show_form(step_id="user", data_schema=enrich_schema(user_input), errors=errors)
-
-
-class NordnetOptionsFlowHandler(OptionsFlow):
-
-    def __init__(self, config_entry: ConfigEntry) -> None:
-        self.config_entry = config_entry
-
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        errors = {}
-
-        if user_input is not None:
-            account_info, errors = await get_account_details(self.hass, user_input)
-            if not errors:
-                user_input['account_currency'] = account_info['account_currency'].lower()
-                return self.async_create_entry(title=user_input['username'], data=user_input)
-
-        schema = enrich_schema(user_input or self.config_entry.options)
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+    @callback
+    def async_remove(self):
+        self._discard()
