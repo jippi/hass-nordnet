@@ -3,14 +3,14 @@
   "name": "Nordnet portfolio",
   "after_dependencies": [],
   "codeowners": [
-    "@tobias-roy"
+    "@jippi"
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/tobias-roy/hass-nordnet",
+  "documentation": "https://github.com/jippi/hass-nordnet#setup",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/tobias-roy/hass-nordnet/issues",
+  "issue_tracker": "https://github.com/jippi/hass-nordnet/issues",
   "loggers": [],
   "requirements": [],
   "version": "0.4.0"
