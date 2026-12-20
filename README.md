@@ -25,6 +25,10 @@ Website endpoints are unofficial and may change.
 See [SECURITY.md](SECURITY.md) for the publication review, privacy boundaries,
 and the limits of the integration's read-only behavior.
 
+**HACS listing is blocked by unresolved upstream licensing.** See
+[LICENSE_STATUS.md](LICENSE_STATUS.md). No blanket license has been assigned
+to the upstream code in this fork.
+
 ## Install manually
 
 1. Copy `custom_components/nordnet` to `/config/custom_components/nordnet`.

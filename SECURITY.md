@@ -51,6 +51,8 @@ an independent penetration test or a guarantee that no vulnerabilities exist.
 
 Full Home Assistant pairing, a successful installer run, and long-duration
 session behavior still require live validation. See [DEVELOPMENT.md](DEVELOPMENT.md).
+HACS listing also has an unresolved upstream licensing requirement; see
+[LICENSE_STATUS.md](LICENSE_STATUS.md). This is separate from the credential review.
 
 ## Reporting a problem
 
