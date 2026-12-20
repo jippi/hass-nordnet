@@ -1,5 +1,10 @@
 # Nordnet for Home Assistant
 
+> Fork development: experimental QR authentication is on `feature/qr-login`.
+> See [DEVELOPMENT.md](DEVELOPMENT.md) for the standalone login probe and status.
+> The Home Assistant setup below still uses the upstream password login and
+> has not yet been converted to QR pairing.
+
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
 
 The `nordnet` component is a Home Assistant custom component for fetching your Nordnet holdings (investments) from their API and expose them as sensors.
