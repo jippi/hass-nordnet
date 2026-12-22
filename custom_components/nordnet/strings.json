@@ -1,50 +1,53 @@
 {
-    "title": "Configure account",
-    "config": {
-        "flow_title": "Nordnet",
-        "step": {
-            "user": {
-                "title": "Please configure your Nordnet integration",
-                "data": {
-                    "username": "Username @ Nordnet",
-                    "password": "Password @ Nordnet",
-                    "account_id": "Account ID @ Nordnet",
-                    "trading_start_time": "Start of trading time",
-                    "trading_stop_time": "End of trading time",
-                    "update_interval": "Query Nordnet API interval",
-                    "timezone": "Timezone for market opening hours"
-                }
-            }
-        },
-        "error": {
-            "base": "Failed to connect, please try again",
-            "connection_error": "Connection error?",
-            "auth_error": "Could not login to Nordnet - check credentials",
-            "http_error": "Unknown HTTP error - please check logs",
-            "unknown": "Unexpected error"
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nordnet",
+        "description": "Choose the country used by your Nordnet app. Pair using QR approval; no password is needed.",
+        "data": {
+          "market": "Country"
         }
+      },
+      "reauth_confirm": {
+        "title": "Approve Nordnet login",
+        "description": "Approve a new login in your Nordnet app. Sessions stay in memory, so a Home Assistant restart or an expired session requires approval again."
+      },
+      "qr": {
+        "title": "Scan with the Nordnet app",
+        "description": "Scan this code and approve on your phone. Then press Submit. The code expires after 100 seconds. Your password and session token are never saved.",
+        "data": {
+          "qr_code": "Nordnet login"
+        }
+      },
+      "accounts": {
+        "title": "Choose accounts",
+        "description": "These accounts contribute to your portfolio card. Different currencies are kept separate.",
+        "data": {
+          "accounts": "Accounts"
+        }
+      },
+      "retry": {
+        "title": "A new code is needed",
+        "description": "Login did not finish ({reason}). Choose QR to try again.",
+        "menu_options": {
+          "qr": "Show a new QR code"
+        }
+      }
     },
-    "options": {
-        "step": {
-            "init": {
-                "title": "Please configure your Nordnet integration",
-                "data": {
-                    "username": "Username @ Nordnet",
-                    "password": "Password @ Nordnet",
-                    "account_id": "Account ID @ Nordnet",
-                    "trading_start_time": "Start of trading time",
-                    "trading_stop_time": "End of trading time",
-                    "update_interval": "Query Nordnet API interval",
-                    "timezone": "Timezone for market opening hours"
-                }
-            }
-        },
-        "error": {
-            "base": "Failed to connect, please try again",
-            "connection_error": "Connection error?",
-            "auth_error": "Could not login to Nordnet - check credentials",
-            "http_error": "Unknown HTTP error - please check logs",
-            "unknown": "Unexpected error"
-        }
+    "error": {
+      "not_approved": "Approval is still pending. Approve on your phone, wait a few seconds, then press Submit again.",
+      "select_accounts": "Select at least one account.",
+      "cannot_connect": "Could not contact Nordnet.",
+      "login_expired": "The code expired or login was declined.",
+      "no_accounts": "No supported accounts were returned."
+    },
+    "abort": {
+      "not_approved": "Approval is still pending. Approve on your phone, wait a few seconds, then press Submit again.",
+      "select_accounts": "Select at least one account.",
+      "cannot_connect": "Could not contact Nordnet.",
+      "login_expired": "The code expired or login was declined.",
+      "no_accounts": "No supported accounts were returned.",
+      "already_configured": "This Nordnet country is already configured."
     }
+  }
 }

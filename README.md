@@ -1,127 +1,70 @@
 # Nordnet for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
+Custom Home Assistant integration for Nordnet portfolio values, using QR login
+approved in the Nordnet mobile app. Requires **Home Assistant 2026.12 or newer**.
+The website endpoints used by this integration are unofficial and may change.
 
-The `nordnet` component is a Home Assistant custom component for fetching your Nordnet holdings (investments) from their API and expose them as sensors.
+## Setup
 
-## Installation
+1. Copy `custom_components/nordnet` into your Home Assistant `custom_components` directory.
+2. Restart Home Assistant and add **Nordnet portfolio** under Settings → Devices & services.
+3. Choose the country used by your Nordnet app. Reauthentication opens the QR screen directly.
+4. Scan the QR code, approve on your phone, and submit the form. If approval is
+   still pending, wait a few seconds and submit again.
+5. Choose the accounts to include.
 
-### Manual Installation
+Supported countries: Denmark, Sweden, Norway, and Finland. QR authentication and
+account reads have been exercised against a live account; the full Home Assistant
+pairing flow and long-running session behavior still need live validation.
 
-  1. Copy `nordnet` folder into your custom_components folder in your hass configuration directory.
-  2. Restart Home Assistant.
-  3. Configure `Nordnet` through Configuration -> Integrations -> Add Integration.
+## Sensors
 
-### Installation with HACS (Home Assistant Community Store)
+The integration creates one portfolio sensor per currency. Accounts in different
+currencies are never combined. Each sensor exposes:
 
-  1. Ensure that [HACS](https://hacs.xyz/) is installed.
-  2. Search for and install the `nordnet` integration through HACS.
-  3. Restart Home Assistant.
-  4. Configure `Nordnet` through Configuration -> Integrations -> Add Integration.
+- Total own capital, including investments and cash.
+- Daily change and percentage, when the required source data is available.
+- Number of included accounts and the last successful update time.
 
+Values refresh every five minutes. Use the sensors in any standard Home Assistant
+card or automation. No dashboard layout or installation-specific configuration
+is included.
 
-## Configuration
+While loaded, the integration checks the approved web session every 20 seconds
+and sends its normal authorization renewal request every 60 seconds. Session
+maintenance does not fetch the portfolio more frequently. Rejected sessions
+still require QR approval; temporary network errors are retried.
+The renewal behavior follows the unofficial web client and still needs
+long-duration live validation.
 
-### Username & Password
+Daily change is `own_capital - own_capital_morning - net deposits today`.
+The percentage divides that amount by positive morning own capital. This is a
+simple cash-adjusted change, not a time-weighted investment return; Nordnet's
+own return figures can differ. Missing daily inputs remain unknown.
 
-Pretty straight forward, the credentials used to login to your Nordnet account.
+## Authentication and compatibility
 
-Sadly Nordnet do not have a API token system or similar for private customers (unless you pay them BIG $$$!), so the only way to have the integration work, is by supplying username and password when logging in.
+Passwords and session tokens are not saved. Restarting Home Assistant or an
+expired Nordnet session requires a new QR approval. Selected account identifiers
+are stored in Home Assistant configuration. No official MCP beta invitation is
+needed. See [SECURITY.md](SECURITY.md) for credential and data handling.
 
-### Account ID
+This version replaces the old password setup and per-holding sensors with QR
+pairing and portfolio totals. Existing installations must pair again and update
+cards or automations that used the old holding entities.
 
-You can find your Account ID by going to https://www.nordnet.dk/oversigt/konto and
+## Development
 
-1. Use the number next to your account name in on the left'ish hand side of the screen under their logo
-1. Use the the number at the end of the URL (e.g. `https://www.nordnet.dk/oversigt/konto/1` will be `Account ID` value `1`)
-
-### Trading times
-
-To avoid requesting data from the Nordnet API when the stock markets are closed (assuming mainly EU and US stock exchanges), you can set the `Start trading time` and `End trading time` to the hours where there would be changes in the underlying stocks.
-
-Outside the configured trading hours, the integration will have a ~10% probablity (rather than 100%) of making a requst for new data from Nordnet API to refresh data, mainly to keep the login session alive and catch some after market changes.
-
-The `Start trading time` and `End trading time` uses the [Time Zone configured in Home Assistant](https://www.home-assistant.io/blog/2015/05/09/utc-time-zone-awareness/)
-
-### Query Nordnet API interval
-
-How often the integration should refresh its data from the Nordnet API.
-
-## State and attributes
-
-A sensor for holding will be created with the `state` being the the total market value of the holding in `DKK`
-
- * `sensor.stock_price_for_alefarm_brewing_a_s_alefrm`
- * `sensor.stock_price_for_advanced_micro_devices_amd`
- * `sensor.stock_price_for_{name}_{ticker}`
-
-There are a ton of attributes and they look like this (AMD stock example)
-
-```yaml
-state_class: measurement
-device_class: monetary
-icon: mdi:cash
-friendly_name: Stock price for Advanced Micro Devices (AMD)
-instrument:
-  mifid2_category: 0
-  price_type: monetary_amount
-  tradables:
-    - market_id: 19
-      tick_size_id: 34830997
-      display_order: 0
-      lot_size: 1
-      mic: XNAS
-      price_unit: USD
-      identifier: AMD
-  instrument_id: 16120387
-  asset_class: EQY
-  instrument_type: ESH
-  instrument_group_type: EQ
-  currency: USD
-  multiplier: 1
-  pawn_percentage: 70
-  margin_percentage: 120
-  symbol: AMD
-  isin_code: US0079031078
-  name: Advanced Micro Devices
-
-#################################################################################
-# Generic
-#################################################################################
-
-account_id: *number                 # account id / index (1,2,3,4....)
-account_number: *number             # account number
-quantity: *number                   # number of stocks you own
-unit_of_measurement: *string        # used for the "state" value which is ${account_currency}
-
-#################################################################################
-# Account values, in the ${account_currency} currency (e.g. DKK, SEK, NOK)
-#################################################################################
-
-account_currency: *string           # The currency of the trading account
-account_acquisition_price: *float   # Average acquisition price per stock when you bought it
-account_market_value: *float        # Total market value of your stocks - ${quantity} * ${account_acquisition_price}
-account_roi: *float                 # Return Of Investment value
-account_roi_percent: *float         # Return Of Investment percent
-
-#################################################################################
-# Position / stock values, in the ${position_currency} currency (e.g. USD, EUR)
-#################################################################################
-
-position_currency: *string          # The currency of the position (e.g. the stock, for APPL it would be USD)
-position_acquisition_price: *float  # average acquisition price per stock when you bought it, in the native currency of the stock (e.g. USD)
-position_market_price: *float       # current market price for 1 stock, in the native currency of the stock (e.g. USD)
-position_market_value: *float       # total market value of your stocks, in the native currency of the stock (e.g. USD)
-position_morning_price: *float      # price of the stock at opening of the market today, in the native currency of the stock (e.g. USD)
+```sh
+python3 -m pip install -r tests/requirements.txt
+python3 -m unittest discover -s tests -v
 ```
 
-## Debugging
+The framework-level pairing and shared-connection tests additionally require
+`tests/requirements-ha.txt` and Python 3.14.2 or newer. CI runs both test sets.
 
-The intergration have pretty verbose debug logs, so if something is not working as expected, I would recommend moving to `debug` log level in `configuration.yaml`
+Tests cover login approval, nonce rotation, expiry, cookie cleanup, request
+handling, portfolio calculations, and currency separation. They do not replace
+live Home Assistant integration testing.
 
-```yaml
-logger:
-  default: warning
-  logs:
-    custom_components.nordnet: debug
-```
+QR protocol reference and attribution: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
