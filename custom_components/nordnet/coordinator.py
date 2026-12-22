@@ -1,5 +1,6 @@
 """Poll portfolio values with an explicitly approved Nordnet session."""
 from datetime import timedelta
+import asyncio
 import logging
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -9,6 +10,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, UPDATE_MINUTES
 from .portfolio import aggregate, one_account
 from .qr_client import LoginExpired, NordnetError
+from .session import SessionMaintenance
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,8 +21,29 @@ class Coordinator(DataUpdateCoordinator):
                          update_interval=timedelta(minutes=UPDATE_MINUTES))
         self.client = client
         self.accounts = set(entry.data["accounts"])
+        self._session_lock = asyncio.Lock()
+        self._keepalive_task = None
+        self._maintenance = SessionMaintenance(client, self._session_lock, self.async_request_refresh)
+
+    def async_start_keepalive(self):
+        if self._keepalive_task is None or self._keepalive_task.done():
+            self._keepalive_task = self.hass.async_create_background_task(
+                self._maintenance.run(), 'Nordnet session maintenance')
+
+    async def async_stop_keepalive(self):
+        if self._keepalive_task is not None:
+            self._keepalive_task.cancel()
+            try:
+                await self._keepalive_task
+            except asyncio.CancelledError:
+                pass
+            self._keepalive_task = None
 
     async def _async_update_data(self):
+        async with self._session_lock:
+            return await self._async_read_portfolio()
+
+    async def _async_read_portfolio(self):
         try:
             # Normal session verification while actively refreshing the card.
             # Any expiry requires user-approved pairing again.

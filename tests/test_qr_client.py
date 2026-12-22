@@ -143,6 +143,40 @@ class QRTests(unittest.IsolatedAsyncioTestCase):
         http.cookie_jar.clear.assert_called_once()
         self.assertIsNone(client._token)
 
+    async def test_authorization_refresh_uses_existing_approved_session(self):
+        client = self.make_client()
+        client._token = 'test-only'
+        client._request.return_value = ('', {})
+        await client.refresh_authorization()
+        call = client._request.call_args
+        self.assertEqual(call.args, ('POST', 'https://www.nordnet.dk/nnxapi/authorization/v1/tokens'))
+        self.assertEqual(call.kwargs['headers']['Cookie'], 'NNX_SESSION_ID=test-only')
+        self.assertEqual(call.kwargs['json'], {})
+
+    async def test_malformed_verification_does_not_discard_trusted_session(self):
+        client = self.make_client()
+        client._token = 'test-only'
+        client._request.return_value = ({}, {})
+        with self.assertRaises(qr.NordnetError):
+            await client.verify()
+        self.assertEqual(client._token, 'test-only')
+
+    async def test_live_session_adopts_rotated_web_cookie(self):
+        from http.cookies import SimpleCookie
+        from unittest.mock import Mock
+        class FakeResponse:
+            status = 200
+            cookies = SimpleCookie({'NNX_SESSION_ID': 'replacement-test-only'})
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): pass
+            async def text(self): return ''
+        http = Mock()
+        http.request.return_value = FakeResponse()
+        client = qr.QRClient(http)
+        client._token = 'previous-test-only'
+        await client._request('POST', client.web + '/nnxapi/authorization/v1/tokens', text=True)
+        self.assertEqual(client._headers()['Cookie'], 'NNX_SESSION_ID=replacement-test-only')
+
     def test_only_supported_markets(self):
         with self.assertRaises(ValueError):
             qr.QRClient(None, "evil.example")

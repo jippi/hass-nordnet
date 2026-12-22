@@ -30,6 +30,13 @@ Values refresh every five minutes. Use the sensors in any standard Home Assistan
 card or automation. No dashboard layout or installation-specific configuration
 is included.
 
+While loaded, the integration checks the approved web session every 20 seconds
+and sends its normal authorization renewal request every 60 seconds. Session
+maintenance does not fetch the portfolio more frequently. Rejected sessions
+still require QR approval; temporary network errors are retried.
+The renewal behavior follows the unofficial web client and still needs
+long-duration live validation.
+
 Daily change is `own_capital - own_capital_morning - net deposits today`.
 The percentage divides that amount by positive morning own capital. This is a
 simple cash-adjusted change, not a time-weighted investment return; Nordnet's

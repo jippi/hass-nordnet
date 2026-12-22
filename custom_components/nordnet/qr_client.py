@@ -55,11 +55,21 @@ class QRClient:
                 if not 200 <= response.status < 300:
                     raise NordnetError(f"Nordnet returned HTTP {response.status}")
                 cookies = {key: value.value for key, value in response.cookies.items()}
+                # The web service may rotate a live session cookie. Future
+                # requests must use the replacement, not our previous copy.
+                if self._token and url.startswith(self.web + '/') and 'NNX_SESSION_ID' in cookies:
+                    replacement = cookies['NNX_SESSION_ID']
+                    if not replacement:
+                        self.clear()
+                        raise LoginExpired("Nordnet requires a new login")
+                    self._token = replacement
                 if response.status == 204:
                     return None, cookies
                 return (await response.text() if text else await response.json()), cookies
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise NordnetError("Could not reach Nordnet") from None
+        except ValueError:
+            raise NordnetError("Nordnet returned an unreadable response") from None
 
     async def start(self):
         async with self._lock:
@@ -164,9 +174,20 @@ class QRClient:
 
     async def verify(self):
         data, _ = await self._request("GET", self.web + "/nnxapi/authentication/v2/sessions/verify", headers=self._headers())
+        if not isinstance(data, dict) or not isinstance(data.get("hasOnpremSession"), bool):
+            raise NordnetError("Unexpected Nordnet session verification response")
         if data.get("hasOnpremSession") is not True:
             self.clear()
             raise LoginExpired("Nordnet requires a new login")
+
+    async def refresh_authorization(self):
+        """Use the website's normal renewal request for an approved session.
+
+        This cannot restore an expired/revoked login. The returned authorization
+        body is neither exposed as sensor data nor persisted.
+        """
+        await self._request('POST', self.web + '/nnxapi/authorization/v1/tokens',
+                            headers=self._headers(), json={}, text=True)
 
     def clear(self):
         self._order = self._token = None
