@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from typing import Any
 
 import probatio as vol
 from homeassistant.config_entries import ConfigFlow
 from homeassistant.core import callback
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.selector import QrCodeSelector, SelectSelector
 
 from .const import DOMAIN
-from .qr_client import LoginExpired, NordnetError, QRClient
+from .connection import NordnetConnection
+from .qr_client import LoginExpired, NordnetError
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -44,16 +47,15 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]):
         self._market = entry_data.get("market", "dk")
-        return await self.async_step_reauth_confirm()
+        return await self.async_step_qr()
 
     async def async_step_reauth_confirm(self, user_input=None):
-        if user_input is not None:
-            return await self.async_step_qr()
-        return self.async_show_form(step_id="reauth_confirm")
+        # Accept an already-open flow's old step without an empty confirmation.
+        return await self.async_step_qr(user_input)
 
     async def async_step_reconfigure(self, user_input=None):
         self._market = self._get_reconfigure_entry().data["market"]
-        return await self.async_step_reauth_confirm(user_input)
+        return await self.async_step_qr()
 
     async def _poll_login(self):
         try:
@@ -68,7 +70,10 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
                         return
         except (LoginExpired, TimeoutError):
             self._error = "login_expired"
-        except (NordnetError, ValueError, KeyError, TypeError):
+        except NordnetError as err:
+            _LOGGER.warning('Nordnet pairing failed during approval: %s', err)
+            self._error = "cannot_connect"
+        except (ValueError, KeyError, TypeError):
             self._error = "cannot_connect"
 
     async def async_step_qr(self, user_input=None):
@@ -81,12 +86,14 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
                                             description_placeholders={"reason": self._error})
             return await self.async_step_accounts()
         if self._task is None:
-            self._client = QRClient(async_create_clientsession(self.hass), self._market)
+            self._client = NordnetConnection(self.hass, self._market)
             try:
                 self._qr_url = await self._client.start()
-            except NordnetError:
+            except NordnetError as err:
+                _LOGGER.warning('Nordnet QR generation failed: %s', err)
                 await self._close()
-                return self.async_abort(reason="cannot_connect")
+                return self.async_show_menu(step_id="retry", menu_options=["qr"],
+                                            description_placeholders={"reason": "cannot_connect"})
             self._error = None
             self._task = self.hass.async_create_background_task(self._poll_login(), "Nordnet QR pairing")
             # Abandoned completed flows must not retain an approved session.
@@ -120,8 +127,7 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
                 handoffs = self.hass.data.setdefault(DOMAIN, {}).setdefault("handoffs", {})
                 previous = handoffs.pop(self._market, None)
                 if previous is not None:
-                    previous.clear()
-                    await previous.http.close()
+                    previous.close()
                 handoffs[self._market] = self._client
                 self._handed_off = True
                 # If setup never consumes it, expire the in-memory handoff too.
@@ -129,8 +135,7 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
                 async def expire_handoff(_now):
                     if handoffs.get(self._market) is client:
                         handoffs.pop(self._market)
-                        client.clear()
-                        await client.http.close()
+                        client.close()
                 async_call_later(self.hass, 120, expire_handoff)
                 if self.source == "reauth":
                     return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
@@ -153,8 +158,7 @@ class NordnetConfigFlow(ConfigFlow, domain=DOMAIN):
                 pass
         self._task = None
         if self._client and not self._handed_off:
-            self._client.clear()
-            await self._client.http.close()
+            self._client.close()
         self._client = None
 
     @callback

@@ -17,8 +17,7 @@ async def async_setup_entry(hass, entry):
         coordinator.async_start_keepalive()
     except BaseException:
         await coordinator.async_stop_keepalive()
-        client.clear()
-        await client.http.close()
+        client.close()
         raise
     return True
 
@@ -27,8 +26,7 @@ async def async_unload_entry(hass, entry):
     if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         coordinator = entry.runtime_data
         await coordinator.async_stop_keepalive()
-        coordinator.client.clear()
-        await coordinator.client.http.close()
+        coordinator.client.close()
         return True
     return False
 

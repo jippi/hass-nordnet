@@ -8,7 +8,7 @@ The website endpoints used by this integration are unofficial and may change.
 
 1. Copy `custom_components/nordnet` into your Home Assistant `custom_components` directory.
 2. Restart Home Assistant and add **Nordnet portfolio** under Settings → Devices & services.
-3. Choose the country used by your Nordnet app.
+3. Choose the country used by your Nordnet app. Reauthentication opens the QR screen directly.
 4. Scan the QR code, approve on your phone, and submit the form. If approval is
    still pending, wait a few seconds and submit again.
 5. Choose the accounts to include.
@@ -59,6 +59,9 @@ cards or automations that used the old holding entities.
 python3 -m pip install -r tests/requirements.txt
 python3 -m unittest discover -s tests -v
 ```
+
+The framework-level pairing and shared-connection tests additionally require
+`tests/requirements-ha.txt` and Python 3.14.2 or newer. CI runs both test sets.
 
 Tests cover login approval, nonce rotation, expiry, cookie cleanup, request
 handling, portfolio calculations, and currency separation. They do not replace
